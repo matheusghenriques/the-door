@@ -1,8 +1,6 @@
 package io.github.matheusghenriques.thedoor.ui.screen
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,11 +15,9 @@ import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -183,6 +179,13 @@ fun ProtectionConfigScreen(
                 subtitle = stringResource(R.string.protection_item_auto_restart_desc)
             )
             Spacer(Modifier.height(8.dp))
+            ProtectionItem(
+                checked = config.blockAlertCenter,
+                onCheckedChange = { config = config.copy(blockAlertCenter = it) },
+                title = stringResource(R.string.protection_item_alert_center),
+                subtitle = stringResource(R.string.protection_item_alert_center_desc)
+            )
+            Spacer(Modifier.height(8.dp))
             if (showFirefoxTiles) {
                 ProtectionItem(
                     checked = config.blockUninstallFirefox,
@@ -244,49 +247,4 @@ fun ProtectionConfigScreen(
 @Composable
 private fun ProtectionItem(
     checked: Boolean, onCheckedChange: (Boolean) -> Unit, title: String, subtitle: String
-) {
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) },
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
-    ) {
-        Row(
-            modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically
-        ) {
-            if (checked) {
-                Icon(
-                    imageVector = Icons.Filled.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(24.dp)
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .size(24.dp)
-                        .border(
-                            2.dp,
-                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                            CircleShape
-                        )
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            Column {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                )
-            }
-        }
-    }
-}
+) = CheckOptionRow(checked, onCheckedChange, title, subtitle)
