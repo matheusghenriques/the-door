@@ -40,7 +40,8 @@ fun TimedButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     delayMillis: Int = 3000,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    restartKey: Any? = null
 ) {
     val progress = remember { Animatable(0f) }
     var timerReady by remember { mutableStateOf(false) }
@@ -65,7 +66,7 @@ fun TimedButton(
         label = "Text Color"
     )
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(restartKey) {
         timerReady = false
         progress.snapTo(0f)
         progress.animateTo(1f, animationSpec = tween(delayMillis, easing = LinearEasing))
