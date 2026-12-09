@@ -34,8 +34,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -282,34 +280,13 @@ fun RedirectConfigScreen(onBack: () -> Unit, onComplete: () -> Unit) {
                 color = MaterialTheme.colorScheme.surfaceVariant
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = stringResource(R.string.redirect_toast_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = stringResource(R.string.redirect_toast_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                            )
-                        }
-                        Switch(
-                            checked = vm.toastEnabled,
-                            onCheckedChange = { vm.toastEnabled = it },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onSurface,
-                                checkedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.3f),
-                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
-                                uncheckedTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f)
-                            )
-                        )
-                    }
+                    CheckOptionRowContent(
+                        checked = vm.toastEnabled,
+                        onCheckedChange = { vm.toastEnabled = it },
+                        title = stringResource(R.string.redirect_toast_title),
+                        subtitle = stringResource(R.string.redirect_toast_subtitle),
+                        inset = false
+                    )
 
                     if (vm.toastEnabled) {
                         Spacer(Modifier.height(12.dp))
