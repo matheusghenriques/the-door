@@ -384,4 +384,49 @@
     <string name="protection_overlay_title">Paused by The Door</string>
     <string name="protection_overlay_subtitle">This screen is protected. Take a deep breath.</string>
 
+    <!-- Recovery: personal commitment -->
+    <string name="recovery_settings_title">Personal Commitment</string>
+    <string name="recovery_commitment_label">Why do you want to change this behaviour?</string>
+    <string name="recovery_commitment_hint">A short sentence to yourself. Example: "I want my evenings back."</string>
+    <string name="recovery_commitment_display">Show my commitment when a block happens</string>
+    <string name="recovery_config_note">Your commitment and pause choices are saved only on your device.</string>
+
+    <!-- Recovery app limits sheet tab -->
+    <string name="app_sheet_tab_pause">Pause &amp; Choose</string>
+    <string name="app_sheet_pause_target">Pause before opening this app</string>
+    <string name="app_sheet_pause_target_hint">Instead of blocking, The Door pauses for a moment before you enter. You decide how to continue.</string>
+    <string name="app_sheet_pause_active">Pause &amp; Choose is active for this app</string>
+    <string name="app_sheet_pause_entry_title">Pause length when opening</string>
+    <string name="app_sheet_pause_reask_title">Pause again while using the app</string>
+    <string name="app_sheet_pause_reask_hint">After this much continuous use, the pause appears again. Leave it off to never pause during use.</string>
+    <string name="app_sheet_pause_reask_after_title">Continuous use before pausing again</string>
+    <string name="app_sheet_pause_reask_length_title">Length of that pause</string>
+    <string name="app_sheet_pause_seconds">%d s</string>
+    <string name="app_sheet_pause_minutes">%d min</string>
+
+    <!-- Pause & Choose session -->
+    <string name="urge_title">Pause &amp; Choose</string>
+    <string name="urge_phase_pause">Pause</string>
+    <string name="urge_phase_notice">Notice</string>
+    <string name="urge_phase_reflect">Reflect</string>
+    <string name="urge_phase_choice">Choose</string>
+
+    <string name="pause_choose_pause_prompt">Take a breath. Give yourself a moment before deciding what to do next.</string>
+    <string name="pause_choose_notice_prompt">What brought you to this app? Notice what you\'re feeling and what you\'re looking for.</string>
+    <string name="pause_choose_reflect_prompt">Does opening this app now fit your goals?</string>
+    <string name="pause_choose_choice_prompt">The decision is yours, you can open the app or return home.</string>
+
+    <string name="urge_btn_next">Continue</string>
+    <string name="urge_btn_continue">Open app</string>
+    <string name="urge_btn_home">Return home</string>
+
+    <!-- Recovery: pause image -->
+    <string name="recovery_image_choose">Choose an image</string>
+    <string name="recovery_image_hint">Shown in the middle of the pause screen, on every phase.</string>
+    <string name="recovery_image_remove">Remove image</string>
+    <string name="recovery_image_error">Could not read that image. Try another one.</string>
+
+    <!-- App list badges -->
+    <string name="app_config_status_pause">Pause &amp; Choose</string>
+
 </resources>

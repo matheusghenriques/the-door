@@ -296,4 +296,47 @@
     <!-- Protection overlay -->
     <string name="protection_overlay_title">Pausado pelo The Door</string>
     <string name="protection_overlay_subtitle">Esta tela é protegida. Respire fundo.</string>
+
+    <!-- Recuperação: compromisso pessoal -->
+    <string name="recovery_settings_title">Compromisso pessoal</string>
+    <string name="recovery_commitment_label">Por que você quer mudar isso?</string>
+    <string name="recovery_commitment_hint">Uma frase curta para você mesmo. Exemplo: "Quero minhas noites de volta."</string>
+    <string name="recovery_commitment_display">Mostrar meu compromisso quando houver bloqueio</string>
+    <string name="recovery_config_note">Seu compromisso e suas escolhas de pausa ficam salvos apenas no seu aparelho.</string>
+
+    <!-- Aba de recuperação no sheet de limites -->
+    <string name="app_sheet_tab_pause">Pausa e escolha</string>
+    <string name="app_sheet_pause_target">Pausar antes de abrir este app</string>
+    <string name="app_sheet_pause_target_hint">Em vez de bloquear, o The Door faz uma pausa antes de você entrar. Você decide como seguir.</string>
+    <string name="app_sheet_pause_active">Pausa e escolha ativa para este app</string>
+    <string name="app_sheet_pause_entry_title">Duração da pausa ao abrir</string>
+    <string name="app_sheet_pause_reask_title">Pausar de novo durante o uso</string>
+    <string name="app_sheet_pause_reask_hint">Depois desse tempo de uso contínuo, a pausa aparece de novo. Deixe desligado para nunca pausar durante o uso.</string>
+    <string name="app_sheet_pause_reask_after_title">Tempo de uso antes de pausar de novo</string>
+    <string name="app_sheet_pause_reask_length_title">Duração dessa pausa</string>
+    <string name="app_sheet_pause_seconds">%d s</string>
+    <string name="app_sheet_pause_minutes">%d min</string>
+
+    <!-- Sessão Pause &amp; Choose -->
+    <string name="urge_title">Pausa e escolha</string>
+    <string name="urge_phase_pause">Pausar</string>
+    <string name="urge_phase_notice">Observar</string>
+    <string name="urge_phase_reflect">Refletir</string>
+    <string name="urge_phase_choice">Escolher</string>
+    <string name="pause_choose_pause_prompt">Respire. Dê a si mesmo um momento antes de decidir o que fazer em seguida.</string>
+    <string name="pause_choose_notice_prompt">O que te trouxe até este app? Observe o que você está sentindo e o que procura.</string>
+    <string name="pause_choose_reflect_prompt">Abrir este app agora combina com seus objetivos?</string>
+    <string name="pause_choose_choice_prompt">A decisão é sua, você pode abrir o app ou voltar para a tela inicial.</string>
+    <string name="urge_btn_next">Avançar</string>
+    <string name="urge_btn_continue">Abrir o app</string>
+    <string name="urge_btn_home">Voltar para a tela inicial</string>
+
+    <!-- Recuperação: imagem da pausa -->
+    <string name="recovery_image_choose">Escolher uma imagem</string>
+    <string name="recovery_image_hint">Aparece no meio da tela de pausa, em todas as fases.</string>
+    <string name="recovery_image_remove">Remover imagem</string>
+    <string name="recovery_image_error">Não foi possível ler essa imagem. Tente outra.</string>
+
+    <!-- Etiquetas da lista de apps -->
+    <string name="app_config_status_pause">Pausa e escolha</string>
 </resources>

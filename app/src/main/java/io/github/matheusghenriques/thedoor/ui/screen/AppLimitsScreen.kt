@@ -81,6 +81,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import io.github.matheusghenriques.thedoor.R
 import io.github.matheusghenriques.thedoor.data.AppConfig
 import io.github.matheusghenriques.thedoor.data.AppInfo
+import io.github.matheusghenriques.thedoor.data.PauseAppSettings
+import io.github.matheusghenriques.thedoor.data.RecoveryPreferences
 import io.github.matheusghenriques.thedoor.data.TimeSchedule
 import io.github.matheusghenriques.thedoor.ui.viewmodel.AppLimitsViewModel
 import kotlinx.coroutines.Job
@@ -100,7 +102,13 @@ private val dayLabels = listOf(
 )
 
 @Composable
-fun AppLimitsScreen(onBack: () -> Unit, onComplete: () -> Unit) {
+fun AppLimitsScreen(
+    onBack: () -> Unit,
+    onComplete: () -> Unit,
+    pauseApps: Map<String, PauseAppSettings> = emptyMap(),
+    onTogglePauseApp: (String, Boolean) -> Unit = { _, _ -> },
+    onUpdatePauseApp: (String, PauseAppSettings) -> Unit = { _, _ -> }
+) {
     val vm: AppLimitsViewModel = viewModel()
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -165,6 +173,7 @@ fun AppLimitsScreen(onBack: () -> Unit, onComplete: () -> Unit) {
                     AppListTile(
                         app = app,
                         config = vm.getConfig(app.packageName),
+                        pauseDesignated = app.packageName in pauseApps,
                         modifier = Modifier.padding(bottom = 8.dp),
                         onClick = { dialogApp.value = app })
                 }
@@ -198,6 +207,9 @@ fun AppLimitsScreen(onBack: () -> Unit, onComplete: () -> Unit) {
             app = app,
             initialConfig = vm.getConfig(app.packageName),
             weeklyAverage = weeklyAverage,
+            pauseApps = pauseApps,
+            onTogglePauseApp = onTogglePauseApp,
+            onUpdatePauseApp = onUpdatePauseApp,
             onSave = { blocked, schedules, perDayLimits, perDayTargets, maxOpensPerDay ->
                 vm.saveAll(
                     app.packageName, blocked, schedules, perDayLimits, perDayTargets, maxOpensPerDay
@@ -222,7 +234,11 @@ private fun FadeInItem(animate: Boolean, content: @Composable () -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AppListTile(
-    app: AppInfo, config: AppConfig, modifier: Modifier = Modifier, onClick: () -> Unit
+    app: AppInfo,
+    config: AppConfig,
+    pauseDesignated: Boolean = false,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
     Surface(
         onClick = onClick,
@@ -245,9 +261,16 @@ private fun AppListTile(
                     fontWeight = FontWeight.Medium,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (config.blocked || config.schedules.isNotEmpty() || config.perDayLimits.any { it.value > 0 } || config.maxOpensPerDay != null) {
+                if (config.blocked || config.schedules.isNotEmpty() || config.perDayLimits.any { it.value > 0 } || config.maxOpensPerDay != null || pauseDesignated) {
                     Spacer(Modifier.height(4.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (pauseDesignated) {
+                            AppBadge(
+                                text = stringResource(R.string.app_config_status_pause),
+                                backgroundColor = MaterialTheme.colorScheme.secondaryContainer,
+                                textColor = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
                         if (config.blocked) {
                             AppBadge(
                                 text = stringResource(R.string.app_limits_status_blocked),
@@ -319,6 +342,62 @@ private fun AppBadge(
 
 private data class LimitEntry(val days: List<Int>, val minutes: Int, val startMinutes: Int = 0)
 
+/** Opening-pause durations offered in the sheet: 30 s, 1, 2, 3 and 5 min. */
+private val ENTRY_PAUSE_OPTIONS_SECONDS = listOf(30, 60, 120, 180, 300)
+
+/** In-app re-pause durations offered in the sheet: 30 s, 1, 2 and 3 min. */
+private val RE_ASK_SECONDS_OPTIONS = listOf(30, 60, 120, 180)
+
+/** "45 s" below a minute, "3 min" at or above it. */
+@Composable
+private fun formatPauseSeconds(seconds: Int): String =
+    if (seconds < 60) stringResource(R.string.app_sheet_pause_seconds, seconds)
+    else stringResource(R.string.app_sheet_pause_minutes, seconds / 60)
+
+/**
+ * The app's standard value stepper — label on the left, the current value in the
+ * middle between − and + — matching the Block tab's max-opens control, so every
+ * number in the sheet is tuned the same way.
+ */
+@Composable
+private fun StepperRow(
+    label: String,
+    value: String,
+    canDecrease: Boolean,
+    canIncrease: Boolean,
+    onDecrease: () -> Unit,
+    onIncrease: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(Modifier.width(8.dp))
+        IconButton(onClick = onDecrease, enabled = canDecrease) {
+            Icon(Icons.Default.Remove, contentDescription = null)
+        }
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.titleMedium.copy(
+                fontWeight = FontWeight.Bold, textAlign = TextAlign.Center
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.width(64.dp)
+        )
+        Spacer(Modifier.width(4.dp))
+        IconButton(onClick = onIncrease, enabled = canIncrease) {
+            Icon(Icons.Default.Add, contentDescription = null)
+        }
+    }
+}
+
 private fun toEntries(
     perDayLimits: Map<Int, Int>, perDayTargets: Map<Int, Int> = emptyMap()
 ): List<LimitEntry> {
@@ -370,6 +449,9 @@ private fun AppConfigDialog(
     app: AppInfo,
     initialConfig: AppConfig,
     weeklyAverage: Int?,
+    pauseApps: Map<String, PauseAppSettings>,
+    onTogglePauseApp: (String, Boolean) -> Unit,
+    onUpdatePauseApp: (String, PauseAppSettings) -> Unit,
     onSave: (blocked: Boolean, schedules: List<TimeSchedule>, perDayLimits: Map<Int, Int>, perDayTargets: Map<Int, Int>, maxOpensPerDay: Int?) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -500,6 +582,12 @@ private fun AppConfigDialog(
                     selected = currentTab == 2,
                     onClick = { currentTab = 2 },
                     text = { Text(stringResource(R.string.app_config_tab_limit)) },
+                    enabled = !blocked
+                )
+                Tab(
+                    selected = currentTab == 3,
+                    onClick = { currentTab = 3 },
+                    text = { Text(stringResource(R.string.app_sheet_tab_pause)) },
                     enabled = !blocked
                 )
             }
@@ -710,6 +798,101 @@ private fun AppConfigDialog(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(stringResource(R.string.app_config_limit_add))
+                            }
+                        }
+                    }
+                    3 -> {
+                        val pause = pauseApps[app.packageName]
+                        val designated = pause != null
+                        CheckOptionRow(
+                            checked = designated,
+                            onCheckedChange = { onTogglePauseApp(app.packageName, it) },
+                            title = stringResource(R.string.app_sheet_pause_target),
+                            subtitle = stringResource(R.string.app_sheet_pause_target_hint),
+                        )
+                        if (designated) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.app_sheet_pause_active),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                            )
+                            val settings = pause
+                            Spacer(Modifier.height(16.dp))
+
+                            StepperRow(
+                                label = stringResource(R.string.app_sheet_pause_entry_title),
+                                value = formatPauseSeconds(settings.entrySeconds),
+                                canDecrease = settings.entrySeconds > ENTRY_PAUSE_OPTIONS_SECONDS.first(),
+                                canIncrease = settings.entrySeconds < ENTRY_PAUSE_OPTIONS_SECONDS.last(),
+                                onDecrease = {
+                                    val previous = ENTRY_PAUSE_OPTIONS_SECONDS
+                                        .lastOrNull { it < settings.entrySeconds } ?: settings.entrySeconds
+                                    onUpdatePauseApp(app.packageName, settings.copy(entrySeconds = previous))
+                                },
+                                onIncrease = {
+                                    val next = ENTRY_PAUSE_OPTIONS_SECONDS
+                                        .firstOrNull { it > settings.entrySeconds } ?: settings.entrySeconds
+                                    onUpdatePauseApp(app.packageName, settings.copy(entrySeconds = next))
+                                }
+                            )
+
+                            Spacer(Modifier.height(16.dp))
+
+                            CheckOptionRow(
+                                checked = settings.reAskEnabled,
+                                onCheckedChange = {
+                                    onUpdatePauseApp(app.packageName, settings.copy(reAskEnabled = it))
+                                },
+                                title = stringResource(R.string.app_sheet_pause_reask_title),
+                                subtitle = stringResource(R.string.app_sheet_pause_reask_hint),
+                                )
+
+                            if (settings.reAskEnabled) {
+                                Spacer(Modifier.height(16.dp))
+
+                                val reAskMinutes = settings.reAskAfterSeconds / 60
+                                StepperRow(
+                                    label = stringResource(R.string.app_sheet_pause_reask_after_title),
+                                    value = stringResource(R.string.app_sheet_pause_minutes, reAskMinutes),
+                                    canDecrease = reAskMinutes > RecoveryPreferences.MIN_RE_ASK_AFTER_SECONDS / 60,
+                                    canIncrease = reAskMinutes < RecoveryPreferences.MAX_RE_ASK_AFTER_SECONDS / 60,
+                                    onDecrease = {
+                                        onUpdatePauseApp(
+                                            app.packageName,
+                                            settings.copy(
+                                                reAskAfterSeconds = (reAskMinutes - 1) * 60
+                                            )
+                                        )
+                                    },
+                                    onIncrease = {
+                                        onUpdatePauseApp(
+                                            app.packageName,
+                                            settings.copy(
+                                                reAskAfterSeconds = (reAskMinutes + 1) * 60
+                                            )
+                                        )
+                                    }
+                                )
+
+                                Spacer(Modifier.height(16.dp))
+
+                                StepperRow(
+                                    label = stringResource(R.string.app_sheet_pause_reask_length_title),
+                                    value = formatPauseSeconds(settings.reAskSeconds),
+                                    canDecrease = settings.reAskSeconds > RE_ASK_SECONDS_OPTIONS.first(),
+                                    canIncrease = settings.reAskSeconds < RE_ASK_SECONDS_OPTIONS.last(),
+                                    onDecrease = {
+                                        val previous = RE_ASK_SECONDS_OPTIONS
+                                            .lastOrNull { it < settings.reAskSeconds } ?: settings.reAskSeconds
+                                        onUpdatePauseApp(app.packageName, settings.copy(reAskSeconds = previous))
+                                    },
+                                    onIncrease = {
+                                        val next = RE_ASK_SECONDS_OPTIONS
+                                            .firstOrNull { it > settings.reAskSeconds } ?: settings.reAskSeconds
+                                        onUpdatePauseApp(app.packageName, settings.copy(reAskSeconds = next))
+                                    }
+                                )
                             }
                         }
                     }

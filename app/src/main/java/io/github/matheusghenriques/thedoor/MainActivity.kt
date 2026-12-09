@@ -46,6 +46,9 @@ import io.github.matheusghenriques.thedoor.data.AppPreferences
 import io.github.matheusghenriques.thedoor.data.CurrentUsageProvider
 import io.github.matheusghenriques.thedoor.data.OpenCountProvider
 import io.github.matheusghenriques.thedoor.data.ProtectionConfig
+import io.github.matheusghenriques.thedoor.data.RecoveryPreferences
+import io.github.matheusghenriques.thedoor.data.PauseAppSettings
+import io.github.matheusghenriques.thedoor.data.RecoverySettings
 import io.github.matheusghenriques.thedoor.ui.screen.AppLimitsScreen
 import io.github.matheusghenriques.thedoor.ui.screen.ConfigChecklistScreen
 import io.github.matheusghenriques.thedoor.ui.screen.ConfigLockChoiceScreen
@@ -54,6 +57,7 @@ import io.github.matheusghenriques.thedoor.ui.screen.MainScreen
 import io.github.matheusghenriques.thedoor.ui.screen.OnboardingScreen
 import io.github.matheusghenriques.thedoor.ui.screen.PinSetupScreen
 import io.github.matheusghenriques.thedoor.ui.screen.ProtectionConfigScreen
+import io.github.matheusghenriques.thedoor.ui.screen.RecoverySettingsScreen
 import io.github.matheusghenriques.thedoor.ui.screen.RedirectConfigScreen
 import io.github.matheusghenriques.thedoor.ui.screen.TimeSavedMetrics
 import io.github.matheusghenriques.thedoor.ui.screen.ZeroTrustConfirmScreen
@@ -65,7 +69,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
-enum class ConfigStep { AppLimits, RedirectConfig, ProtectionConfig, Checklist, LockChoice, PinSetup, ZeroTrust }
+enum class ConfigStep {
+    AppLimits, RedirectConfig, RecoverySettings, ProtectionConfig, Checklist, LockChoice, PinSetup, ZeroTrust
+}
 
 private val ProtectionConfigSaver = listSaver<ProtectionConfig?, Boolean>(
     save = { config ->
@@ -148,6 +154,7 @@ class MainActivity : ComponentActivity() {
             val settingsMode = rememberSaveable { mutableStateOf(false) }
             val showPinDialog = rememberSaveable { mutableStateOf(false) }
             val settingsProtectionConfig = remember { mutableStateOf<ProtectionConfig?>(null) }
+            val settingsRecovery = remember { mutableStateOf<RecoverySettings?>(null) }
             val settingsBlockAdultContent = remember { mutableStateOf(true) }
 
             val viewModel = remember { OnboardingViewModel(prefs) }
@@ -164,6 +171,7 @@ class MainActivity : ComponentActivity() {
             }
 
             val limitsRepo = remember { AppLimitRepository(applicationContext) }
+            val recoveryPrefs = remember { RecoveryPreferences(applicationContext) }
             val configs by limitsRepo.allConfigs.collectAsState(initial = emptyMap())
             val usageToday by limitsRepo.usageTodayFlow.collectAsState(initial = emptyMap())
             val appNameCache = remember { mutableMapOf<String, String>() }
@@ -248,10 +256,19 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(settingsMode.value) {
                 if (settingsMode.value) {
+                    // Entering settings re-reads both staged groups from the
+                    // saved values: an abandoned flow must never commit its
+                    // half-made changes at a later lock step.
                     configStep.value = ConfigStep.AppLimits
                     animDirection.value = true
                     settingsProtectionConfig.value = prefs.protectionConfig.first()
                     settingsBlockAdultContent.value = prefs.blockAdultContent.first()
+                    settingsRecovery.value = recoveryPrefs.settings.first()
+                } else if (settingsRecovery.value == null) {
+                    // Cold start (onboarding chain): seed from saved values; the
+                    // screens fall back to RecoverySettings() while it is in flight.
+                    settingsRecovery.value = recoveryPrefs.settings.first()
+                    limitsRepo.refreshUsage()
                 } else {
                     limitsRepo.refreshUsage()
                 }
@@ -278,7 +295,8 @@ class MainActivity : ComponentActivity() {
                             ConfigStep.PinSetup, ConfigStep.ZeroTrust -> ConfigStep.LockChoice
                             ConfigStep.LockChoice -> ConfigStep.Checklist
                             ConfigStep.Checklist -> ConfigStep.ProtectionConfig
-                            ConfigStep.ProtectionConfig -> ConfigStep.RedirectConfig
+                            ConfigStep.ProtectionConfig -> ConfigStep.RecoverySettings
+                            ConfigStep.RecoverySettings -> ConfigStep.RedirectConfig
                             ConfigStep.RedirectConfig -> ConfigStep.AppLimits
                             ConfigStep.AppLimits -> null
                         }
@@ -291,7 +309,8 @@ class MainActivity : ComponentActivity() {
                             ConfigStep.ZeroTrust, ConfigStep.PinSetup -> ConfigStep.LockChoice
                             ConfigStep.LockChoice -> ConfigStep.Checklist
                             ConfigStep.Checklist -> ConfigStep.ProtectionConfig
-                            ConfigStep.ProtectionConfig -> ConfigStep.RedirectConfig
+                            ConfigStep.ProtectionConfig -> ConfigStep.RecoverySettings
+                            ConfigStep.RecoverySettings -> ConfigStep.RedirectConfig
                             ConfigStep.RedirectConfig -> ConfigStep.AppLimits
                             ConfigStep.AppLimits -> null
                         }
@@ -331,27 +350,56 @@ class MainActivity : ComponentActivity() {
                                 }).using(SizeTransform(clip = false))
                             }) { s ->
                             when (s) {
-                                ConfigStep.AppLimits -> AppLimitsScreen(onBack = {
-                                    configStep.value = null; settingsMode.value = false
-                                }, onComplete = {
-                                    animDirection.value = true; configStep.value =
-                                    ConfigStep.RedirectConfig
-                                })
+                                ConfigStep.AppLimits -> AppLimitsScreen(
+                                    onBack = {
+                                        configStep.value = null; settingsMode.value = false
+                                        settingsRecovery.value = null
+                                    },
+                                    onComplete = {
+                                        animDirection.value = true; configStep.value =
+                                        ConfigStep.RedirectConfig
+                                    },
+                                    pauseApps = settingsRecovery.value?.pauseApps ?: emptyMap(),
+                                    onTogglePauseApp = { pkg, designated ->
+                                        settingsRecovery.value = applyPauseAppToggle(
+                                            settingsRecovery.value ?: RecoverySettings(),
+                                            pkg,
+                                            designated
+                                        )
+                                    },
+                                    onUpdatePauseApp = { pkg, updated ->
+                                        val current = settingsRecovery.value ?: RecoverySettings()
+                                        settingsRecovery.value = current.copy(
+                                            pauseApps = current.pauseApps + (pkg to updated)
+                                        )
+                                    })
 
                                 ConfigStep.RedirectConfig -> RedirectConfigScreen(onBack = {
                                     animDirection.value = false; configStep.value =
                                     ConfigStep.AppLimits
                                 }, onComplete = {
                                     animDirection.value = true; configStep.value =
-                                    ConfigStep.ProtectionConfig
+                                    ConfigStep.RecoverySettings
                                 })
+
+                                ConfigStep.RecoverySettings -> RecoverySettingsScreen(
+                                    initialSettings = settingsRecovery.value ?: RecoverySettings(),
+                                    onBack = {
+                                        animDirection.value = false; configStep.value =
+                                        ConfigStep.RedirectConfig
+                                    },
+                                    onComplete = { updated ->
+                                        settingsRecovery.value = updated
+                                        animDirection.value = true; configStep.value =
+                                        ConfigStep.ProtectionConfig
+                                    })
 
                                 ConfigStep.ProtectionConfig -> ProtectionConfigScreen(
                                     initialConfig = settingsProtectionConfig.value
                                         ?: ProtectionConfig(),
                                     showFirefoxTiles = settingsBlockAdultContent.value, onBack = {
                                         animDirection.value = false; configStep.value =
-                                        ConfigStep.RedirectConfig
+                                        ConfigStep.RecoverySettings
                                     }, onComplete = { config ->
                                         savedProtectionConfig.value = config
                                         protectionConfigDone.value = true
@@ -395,9 +443,13 @@ class MainActivity : ComponentActivity() {
                                                 it
                                             )
                                         }
+                                        recoveryPrefs.save(
+                                            settingsRecovery.value ?: RecoverySettings()
+                                        )
                                         settingsMode.value = false
                                         configStep.value = null
                                         settingsProtectionConfig.value = null
+                                        settingsRecovery.value = null
                                     }
                                 }, onKeepPin = {
                                     scope.launch {
@@ -406,9 +458,13 @@ class MainActivity : ComponentActivity() {
                                                 it
                                             )
                                         }
+                                        recoveryPrefs.save(
+                                            settingsRecovery.value ?: RecoverySettings()
+                                        )
                                         settingsMode.value = false
                                         configStep.value = null
                                         settingsProtectionConfig.value = null
+                                        settingsRecovery.value = null
                                     }
                                 })
 
@@ -423,9 +479,13 @@ class MainActivity : ComponentActivity() {
                                                 it
                                             )
                                         }
+                                        recoveryPrefs.save(
+                                            settingsRecovery.value ?: RecoverySettings()
+                                        )
                                         settingsMode.value = false
                                         configStep.value = null
                                         settingsProtectionConfig.value = null
+                                        settingsRecovery.value = null
                                     }
                                 })
 
@@ -465,25 +525,53 @@ class MainActivity : ComponentActivity() {
                                 }).using(SizeTransform(clip = false))
                             }) { s ->
                             when (s) {
-                                ConfigStep.AppLimits -> AppLimitsScreen(onBack = {
-                                    animDirection.value = false; configStep.value = null
-                                }, onComplete = {
-                                    animDirection.value = true; configStep.value =
-                                    ConfigStep.RedirectConfig
-                                })
+                                ConfigStep.AppLimits -> AppLimitsScreen(
+                                    onBack = {
+                                        animDirection.value = false; configStep.value = null
+                                    },
+                                    onComplete = {
+                                        animDirection.value = true; configStep.value =
+                                        ConfigStep.RedirectConfig
+                                    },
+                                    pauseApps = settingsRecovery.value?.pauseApps ?: emptyMap(),
+                                    onTogglePauseApp = { pkg, designated ->
+                                        settingsRecovery.value = applyPauseAppToggle(
+                                            settingsRecovery.value ?: RecoverySettings(),
+                                            pkg,
+                                            designated
+                                        )
+                                    },
+                                    onUpdatePauseApp = { pkg, updated ->
+                                        val current = settingsRecovery.value ?: RecoverySettings()
+                                        settingsRecovery.value = current.copy(
+                                            pauseApps = current.pauseApps + (pkg to updated)
+                                        )
+                                    })
 
                                 ConfigStep.RedirectConfig -> RedirectConfigScreen(onBack = {
                                     animDirection.value = false; configStep.value =
                                     ConfigStep.AppLimits
                                 }, onComplete = {
                                     animDirection.value = true; configStep.value =
-                                    ConfigStep.ProtectionConfig
+                                    ConfigStep.RecoverySettings
                                 })
+
+                                ConfigStep.RecoverySettings -> RecoverySettingsScreen(
+                                    initialSettings = settingsRecovery.value ?: RecoverySettings(),
+                                    onBack = {
+                                        animDirection.value = false; configStep.value =
+                                        ConfigStep.RedirectConfig
+                                    },
+                                    onComplete = { updated ->
+                                        settingsRecovery.value = updated
+                                        animDirection.value = true; configStep.value =
+                                        ConfigStep.ProtectionConfig
+                                    })
 
                                 ConfigStep.ProtectionConfig -> ProtectionConfigScreen(
                                     showFirefoxTiles = viewModel.blockAdultContent, onBack = {
                                     animDirection.value = false; configStep.value =
-                                    ConfigStep.RedirectConfig
+                                    ConfigStep.RecoverySettings
                                 }, onComplete = { config ->
                                     savedProtectionConfig.value = config
                                     protectionConfigDone.value = true
@@ -525,6 +613,9 @@ class MainActivity : ComponentActivity() {
                                     scope.launch {
                                         prefs.setPin(pin)
                                         savedProtectionConfig.value?.let { viewModel.finish(it) { } }
+                                        recoveryPrefs.save(
+                                            settingsRecovery.value ?: RecoverySettings()
+                                        )
                                     }
                                 })
 
@@ -535,6 +626,9 @@ class MainActivity : ComponentActivity() {
                                     scope.launch {
                                         prefs.setZeroTrust()
                                         savedProtectionConfig.value?.let { viewModel.finish(it) { } }
+                                        recoveryPrefs.save(
+                                            settingsRecovery.value ?: RecoverySettings()
+                                        )
                                     }
                                 })
                             }
@@ -557,6 +651,26 @@ class MainActivity : ComponentActivity() {
         redirectPhrase.value = intent.getStringExtra(EXTRA_REDIRECT_PHRASE) ?: ""
     }
 }
+
+/**
+ * Staged designation toggle for the "Pause & Choose" behavioral targets.
+ *
+ * Adding a package that is already designated is a no-op, removing one that is
+ * not designated is a no-op, and every other field of the staged settings is
+ * left untouched. Pure so it can be exercised by plain JVM tests.
+ */
+internal fun applyPauseAppToggle(
+    current: RecoverySettings,
+    packageName: String,
+    designated: Boolean
+): RecoverySettings =
+    current.copy(
+        pauseApps = if (designated) {
+            current.pauseApps + (packageName to (current.pauseApps[packageName] ?: PauseAppSettings()))
+        } else {
+            current.pauseApps - packageName
+        }
+    )
 
 @Composable
 private fun PinDialog(
