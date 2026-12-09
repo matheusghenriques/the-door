@@ -103,20 +103,18 @@ class ProtectionOverlayManager(private val service: AccessibilityService) {
     }
 
     /**
-     * Builds the fully transparent shield view. Nothing is drawn: touch
+     * Builds the shield view: fully transparent and draws nothing. Touch
      * interception comes from the window (type/flags/full-screen frame) plus
-     * this view's OnTouchListener, and focus comes from the focusability
-     * flags — none of that depends on drawn content (see class KDoc).
+     * the view's OnTouchListener, and focus from the view's focusability flags
+     * — none of that depends on drawn content.
      *
-     * [phrase] is currently unused; kept so a future visual variant (e.g. a
-     * small "paused" chip) can consume it without touching call sites.
+     * [phrase] is unused; kept so a future visual variant can consume it
+     * without touching call sites.
      */
-    private fun buildView(@Suppress("UNUSED_PARAMETER") phrase: String): View {
-        return View(service).apply {
-            isClickable = true
-            isFocusable = true
-            isFocusableInTouchMode = true
-            setOnTouchListener { _, _ -> true }
-        }
+    private fun buildView(phrase: String): View = View(service).apply {
+        isClickable = true
+        isFocusable = true
+        isFocusableInTouchMode = true
+        setOnTouchListener { _, _ -> true }
     }
 }

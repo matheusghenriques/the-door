@@ -35,11 +35,19 @@ import io.github.matheusghenriques.thedoor.data.PackageConstants
 import io.github.matheusghenriques.thedoor.data.ProtectionConfig
 import io.github.matheusghenriques.thedoor.data.ProtectionOverlayManager
 import io.github.matheusghenriques.thedoor.data.ProtectionShield
+import io.github.matheusghenriques.thedoor.data.PauseAppSettings
+import io.github.matheusghenriques.thedoor.data.RecoveryPreferences
+import io.github.matheusghenriques.thedoor.data.RecoverySettings
 import io.github.matheusghenriques.thedoor.data.RedirectConfig
 import io.github.matheusghenriques.thedoor.data.RedirectType
 import io.github.matheusghenriques.thedoor.data.TimeSchedule
 import io.github.matheusghenriques.thedoor.data.UsageTracker
 import io.github.matheusghenriques.thedoor.data.WindowSnapshot
+import io.github.matheusghenriques.thedoor.data.resolveOverlayPhrase
+import io.github.matheusghenriques.thedoor.recovery.UrgeLaunchPolicy
+import io.github.matheusghenriques.thedoor.recovery.UrgeOutcome
+import io.github.matheusghenriques.thedoor.recovery.UrgeSessionCoordinator
+import io.github.matheusghenriques.thedoor.ui.screen.UrgeProtocolActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -94,6 +102,11 @@ class TheDoorAccessibilityService : AccessibilityService() {
         private const val RAPID_BLOCK_COUNT = 5
         private const val RAPID_BLOCK_WINDOW_MS = 10_000L
         private const val RAPID_BLOCK_DEDUP_MS = 50L
+        // How long a launched "Pause & Choose" activity gets to report real
+        // visibility. A launch that stays invisible past this deadline is treated
+        // as failed and the user lands through the ordinary block-style redirect,
+        // never inside the target app.
+        private const val URGE_ACK_TIMEOUT_MS = 5_000L
 
     }
 
@@ -117,6 +130,23 @@ class TheDoorAccessibilityService : AccessibilityService() {
 
     @Volatile
     private var cachedRedirectConfig = RedirectConfig()
+
+    // "Pause & Choose": cached recovery settings (commitment, per-app pause
+    // configuration, pause image) and the pure launch policy. The protocol is
+    // a consumer of the event path, never a dependency of enforcement: if any of
+    // it fails, the ordinary redirect/HOME landing still happens.
+    @Volatile
+    private var cachedRecoverySettings = RecoverySettings()
+
+    /** package -> when its in-app re-pause becomes due (elapsedRealtime). */
+    private val reAskDue = ConcurrentHashMap<String, Long>()
+
+    private lateinit var recoveryPrefs: RecoveryPreferences
+    private val launchPolicy = UrgeLaunchPolicy({ SystemClock.elapsedRealtime() })
+
+    /** One-shot guard for the legacy redirect-phrase migration. */
+    @Volatile
+    private var legacyMigrationDone = false
 
     @Volatile
     private var cachedConfigs: Map<String, AppConfig> = emptyMap()
@@ -167,6 +197,38 @@ class TheDoorAccessibilityService : AccessibilityService() {
 
         scope.launch { watchConfigChanges() }
         scope.launch { watchRedirectConfig() }
+        recoveryPrefs = RecoveryPreferences(this)
+        scope.launch {
+            recoveryPrefs.settings.collect { settings ->
+                cachedRecoverySettings = settings
+            }
+        }
+        // The session is only "spent" once the user actually continued into the
+        // app. Every other ending (Go to Home, back press, giving up, the pause
+        // being interrupted) re-arms the target completely, so leaving early can
+        // never buy free access to the app.
+        scope.launch {
+            UrgeSessionCoordinator.sessionEnded.collect { end ->
+                val pause = cachedRecoverySettings.pauseApps[end.targetPackage]
+                if (end.outcome == UrgeOutcome.Continue) {
+                    val cooldownMs = (pause?.entrySeconds ?: 60).toLong() * 1_000L
+                    Log.d("DoorBug", "Pause&Choose continued pkg=${end.targetPackage}: cooldown ${cooldownMs}ms")
+                    launchPolicy.onLaunchAcknowledged(end.targetPackage, cooldownMs)
+                    // The user is inside the app now: an opt-in re-pause may
+                    // become due after the configured continuous-use window.
+                    if (pause != null && pause.reAskEnabled) {
+                        reAskDue[end.targetPackage] =
+                            SystemClock.elapsedRealtime() + pause.reAskAfterSeconds * 1_000L
+                    } else {
+                        reAskDue.remove(end.targetPackage)
+                    }
+                } else {
+                    Log.d("DoorBug", "Pause&Choose ended pkg=${end.targetPackage} outcome=${end.outcome}: target re-armed")
+                    launchPolicy.resetTarget(end.targetPackage)
+                    reAskDue.remove(end.targetPackage)
+                }
+            }
+        }
         scope.launch {
             appPrefs.onboardingComplete.collect { complete ->
                 setupComplete = complete
@@ -244,6 +306,27 @@ class TheDoorAccessibilityService : AccessibilityService() {
     private suspend fun watchRedirectConfig() {
         repo.redirectConfig.collect { config ->
             cachedRedirectConfig = config
+            // One-shot, idempotent: carries the legacy redirect phrase into the
+            // personal commitment the first time the config is seen.
+            if (!legacyMigrationDone) {
+                legacyMigrationDone = true
+                migrateLegacyRecoveryPhrase(config)
+            }
+        }
+    }
+
+    private suspend fun migrateLegacyRecoveryPhrase(config: RedirectConfig) {
+        val legacyIsTheDoor = config.type == RedirectType.THE_DOOR
+        val legacyPhrase = config.theDoorPhrase.takeIf { legacyIsTheDoor } ?: ""
+        try {
+            recoveryPrefs.migrateLegacyPhraseIfNeeded(
+                legacyPhrase = legacyPhrase,
+                legacyIsTheDoor = legacyIsTheDoor
+            )
+        } catch (e: Exception) {
+            // The migration is a convenience, never a protection path: a failure
+            // here leaves the legacy phrase exactly where it was.
+            Log.w("DoorBug", "legacy recovery migration failed: ${e::class.java.simpleName}")
         }
     }
 
@@ -268,6 +351,9 @@ class TheDoorAccessibilityService : AccessibilityService() {
 
     private val limitCheckRunnable = object : Runnable {
         override fun run() {
+            // In-app re-pauses: cheap no-op unless a Continue armed one.
+            checkReAskPauses()
+
             val tcc = TimeChangeReceiver.lastTimeChangeAt
             if (tcc > lastTimeChangeCheck) {
                 lastTimeChangeCheck = tcc
@@ -329,17 +415,19 @@ class TheDoorAccessibilityService : AccessibilityService() {
     private var rapidBlockCount = 0
     private var lastBlockAt = 0L
 
-    private fun triggerBlock() {
-        val blockNow = SystemClock.uptimeMillis()
-        val gap = blockNow - lastBlockAt
-        lastBlockAt = blockNow
-        if (gap >= RAPID_BLOCK_DEDUP_MS) {
-            rapidBlockCount = if (gap <= RAPID_BLOCK_WINDOW_MS) rapidBlockCount + 1 else 1
-            Log.d("DoorBug", "RapidBlock count=$rapidBlockCount gap=${gap}ms")
-            if (rapidBlockCount >= RAPID_BLOCK_COUNT) {
-                rapidBlockCount = 0
-                Log.d("DoorBug", "RapidBlock 5 blocks in chain -> lockScreenViaAdmin")
-                lockScreenViaAdmin()
+    private fun triggerBlock(recordRapidBlock: Boolean = true) {
+        if (recordRapidBlock) {
+            val blockNow = SystemClock.uptimeMillis()
+            val gap = blockNow - lastBlockAt
+            lastBlockAt = blockNow
+            if (gap >= RAPID_BLOCK_DEDUP_MS) {
+                rapidBlockCount = if (gap <= RAPID_BLOCK_WINDOW_MS) rapidBlockCount + 1 else 1
+                Log.d("DoorBug", "RapidBlock count=$rapidBlockCount gap=${gap}ms")
+                if (rapidBlockCount >= RAPID_BLOCK_COUNT) {
+                    rapidBlockCount = 0
+                    Log.d("DoorBug", "RapidBlock 5 blocks in chain -> lockScreenViaAdmin")
+                    lockScreenViaAdmin()
+                }
             }
         }
 
@@ -415,7 +503,9 @@ class TheDoorAccessibilityService : AccessibilityService() {
         // While the keyguard is up it already covers everything; showing the overlay
         // there would block the owner out of the lock screen. USER_PRESENT re-asserts.
         if (isKeyguardShowing()) return
-        overlayManager.show(cachedRedirectConfig.theDoorPhrase)
+        overlayManager.show(
+            resolveOverlayPhrase(cachedRedirectConfig.theDoorPhrase, cachedRecoverySettings)
+        )
         startOverlayPoll()
         triggerBlock()
     }
@@ -479,7 +569,12 @@ class TheDoorAccessibilityService : AccessibilityService() {
                 val wasShown = overlayManager.isShown
                 shield.startIncident(contentTrigger)
                 if (!wasShown) {
-                    overlayManager.show(cachedRedirectConfig.theDoorPhrase)
+                    overlayManager.show(
+                        resolveOverlayPhrase(
+                            cachedRedirectConfig.theDoorPhrase,
+                            cachedRecoverySettings
+                        )
+                    )
                     startOverlayPoll()
                     triggerBlock()
                 }
@@ -517,7 +612,12 @@ class TheDoorAccessibilityService : AccessibilityService() {
             protectionConfig.get().blockSettingsPopups && !suppressFloatingSettings
         if (shield.onWindows(snapshots, floatingDetectionEnabled, PREVENTIVE_DEFER_MS)) {
             if (!wasShown) {
-                overlayManager.show(cachedRedirectConfig.theDoorPhrase)
+                overlayManager.show(
+                    resolveOverlayPhrase(
+                        cachedRedirectConfig.theDoorPhrase,
+                        cachedRecoverySettings
+                    )
+                )
                 startOverlayPoll()
                 // Navigate away (redirect/HOME): steals the foreground from the
                 // protected window and gives the user a sane landing screen.
@@ -866,6 +966,143 @@ class TheDoorAccessibilityService : AccessibilityService() {
                 return
             }
         }
+
+        // "Pause & Choose": the LAST evaluation, reached only when every
+        // violation check above let this event through. A designated app's pause
+        // is independent of the blocking system — and it never starts for a
+        // violation event, because those already returned here.
+        maybeStartPauseProtocol(packageName, event.eventType)
+    }
+
+    /**
+     * Starts the "Pause & Choose" protocol when a DESIGNATED app comes to the
+     * foreground, independently of the blocking system.
+     *
+     * This never blocks anything and never suppresses an existing block: the
+     * caller reaches this point only after every violation check has declined
+     * this event. A violation event can therefore never start a protocol, and a
+     * protocol outcome can never release a restriction.
+     *
+     * Every failure path lands the user through the ordinary redirect/HOME
+     * behavior ([performProtocolFallback]) instead of leaving them inside the app.
+     */
+    private fun maybeStartPauseProtocol(packageName: String, eventType: Int) {
+        if (packageName == this.packageName) return
+        if (eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val settings = cachedRecoverySettings
+        if (settings.pauseApps.isEmpty()) return
+        val pause = settings.pauseApps[packageName] ?: return
+        if (UrgeSessionCoordinator.isSessionActive) return
+        if (UrgeSessionCoordinator.pendingLaunch.value != null) return
+        // The target stays quiet for as long as ITS OWN configured pause after
+        // the user actually sat through a session: re-entering before that is
+        // not paused again, re-entering after it is.
+        val cooldownMs = pause.entrySeconds.toLong() * 1_000L
+        if (!launchPolicy.canAutoLaunch(packageName, cooldownMs)) return
+
+        startPauseActivity(packageName, pause.entrySeconds, "entry")
+    }
+
+    /**
+     * Starts the pause activity for [packageName] with [totalSeconds] of
+     * session. Shared by the entry path and the in-app re-pause path (which
+     * bypasses the launch policy's cooldown: its own minimum window is shorter
+     * than the entry cooldown, and it only fires while the app is in use).
+     */
+    private fun startPauseActivity(packageName: String, totalSeconds: Int, reason: String) {
+        val launchId = UrgeSessionCoordinator.beginLaunch(packageName) ?: return
+        launchPolicy.onLaunchRequested(packageName)
+        reAskDue.remove(packageName)
+
+        val intent = Intent(this, UrgeProtocolActivity::class.java).apply {
+            putExtra(UrgeProtocolActivity.EXTRA_LAUNCH_ID, launchId)
+            putExtra(UrgeProtocolActivity.EXTRA_TARGET_PACKAGE, packageName)
+            putExtra(UrgeProtocolActivity.EXTRA_TOTAL_SECONDS, totalSeconds)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        try {
+            startActivity(intent)
+            Log.d("DoorBug", "Pause&Choose launch pkg=$packageName id=$launchId reason=$reason")
+        } catch (e: Exception) {
+            Log.w(
+                "DoorBug",
+                "Pause&Choose start failed pkg=$packageName id=$launchId ${e::class.java.simpleName}"
+            )
+            launchPolicy.onLaunchFailed(packageName)
+            UrgeSessionCoordinator.failLaunch(launchId)
+            performProtocolFallback()
+            return
+        }
+
+        handler.postDelayed({ onUrgeAckDeadline(launchId, packageName) }, URGE_ACK_TIMEOUT_MS)
+    }
+
+    /**
+     * Fires an in-app re-pause when its continuous-use window has elapsed AND
+     * the app is still in the foreground. Evaluated by the existing 5 s polling
+     * loop, so a re-pause never interrupts the moment the user leaves the app.
+     */
+    private fun checkReAskPauses() {
+        if (reAskDue.isEmpty()) return
+        val now = SystemClock.elapsedRealtime()
+        val foreground = lastActiveApp
+        // Snapshot: startPauseActivity clears the entry it fires, and a cleared
+        // entry must not arm a second timer.
+        for ((pkg, due) in reAskDue.entries.toList()) {
+            if (now < due) continue
+            if (foreground != pkg) {
+                // The user left the app before the window elapsed: nothing to
+                // serve anymore.
+                Log.d("DoorBug", "Pause&Choose re-ask dropped pkg=$pkg (not foreground)")
+                reAskDue.remove(pkg)
+                continue
+            }
+            if (UrgeSessionCoordinator.isSessionActive ||
+                UrgeSessionCoordinator.pendingLaunch.value != null
+            ) {
+                continue
+            }
+            val pause = cachedRecoverySettings.pauseApps[pkg]
+            if (pause == null) {
+                reAskDue.remove(pkg)
+                continue
+            }
+            Log.d("DoorBug", "Pause&Choose re-ask due pkg=$pkg seconds=${pause.reAskSeconds}")
+            startPauseActivity(pkg, pause.reAskSeconds, "re-ask")
+        }
+    }
+
+    /**
+     * The launch either became visible or it never did. Runs on the main
+     * handler, [URGE_ACK_TIMEOUT_MS] after [startActivity].
+     *
+     * Only the failure case is decided here. The cooldown is NOT started on
+     * acknowledgement: it starts when (and only when) the session ends with
+     * [UrgeOutcome.Continue], handled by the [sessionEnded] collector — a
+     * session the user walked away from must leave the app fully armed.
+     */
+    private fun onUrgeAckDeadline(launchId: Long, packageName: String) {
+        if (UrgeSessionCoordinator.pendingLaunch.value == launchId) {
+            // Never acknowledged: cancel it and land the user safely. The policy
+            // records a real failure, so a broken launch retries at most once a
+            // minute instead of spinning.
+            Log.w("DoorBug", "Pause&Choose ack timeout pkg=$packageName id=$launchId")
+            launchPolicy.onLaunchFailed(packageName)
+            UrgeSessionCoordinator.failLaunch(launchId)
+            performProtocolFallback()
+        }
+    }
+
+    /**
+     * Landing used when the protocol never appeared: the ordinary block-style
+     * redirect (BACK + redirect/HOME) WITHOUT the rapid-block bookkeeping that
+     * [triggerBlock] does — that counter tracks enforcement failures and must
+     * never be advanced by an intervention fallback.
+     */
+    private fun performProtocolFallback() {
+        Log.d("DoorBug", "Pause&Choose fallback -> redirect landing")
+        triggerBlock(recordRapidBlock = false)
     }
 
     private var lastSideButtonLockAt = 0L
