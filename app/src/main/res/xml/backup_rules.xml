@@ -3,4 +3,5 @@
     <exclude domain="sharedpref" path="app_preferences.xml"/>
     <exclude domain="sharedpref" path="app_limits.xml"/>
     <exclude domain="sharedpref" path="pin_secure_prefs.xml"/>
+    <exclude domain="file" path="datastore/recovery.preferences_pb"/>
 </full-backup-content>
