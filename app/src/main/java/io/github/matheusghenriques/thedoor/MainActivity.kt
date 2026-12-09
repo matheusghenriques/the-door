@@ -1,7 +1,6 @@
 package io.github.matheusghenriques.thedoor
 
 import android.content.Context
-import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -65,7 +64,6 @@ import io.github.matheusghenriques.thedoor.ui.viewmodel.OnboardingViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
-import java.util.Locale
 
 enum class ConfigStep { AppLimits, RedirectConfig, ProtectionConfig, Checklist, LockChoice, PinSetup, ZeroTrust }
 
@@ -122,20 +120,13 @@ class MainActivity : ComponentActivity() {
     private val redirectPhrase = mutableStateOf("")
 
     override fun attachBaseContext(newBase: Context) {
-        val code = try {
-            runBlocking { AppPreferences(newBase).languageCode.first() }
-        } catch (_: Exception) {
-            "system"
-        }
-        val locale = when (code) {
-            "pt" -> Locale.forLanguageTag("pt-BR")
-            "en" -> Locale.forLanguageTag("en-US")
-            else -> Locale.getDefault()
-        }
-        Locale.setDefault(locale)
-        val config = Configuration(newBase.resources.configuration)
-        config.setLocale(locale)
-        super.attachBaseContext(newBase.createConfigurationContext(config))
+        // Re-read the CURRENT choice on every attach: the language toggle saves
+        // the code and recreates this activity, and only a fresh read applies
+        // the new language. The application-level override covers everything
+        // else (service-launched activities, toasts).
+        super.attachBaseContext(
+            applyLanguageLocale(newBase, runBlocking { currentLanguageCode(newBase) })
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
