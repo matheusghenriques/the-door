@@ -27,7 +27,8 @@ class ProtectionConfigJsonTest {
             blockInstallUnknownApps = false,
             blockTileEditing = true,
             blockAutoBlocker = false,
-            blockAutoRestart = true
+            blockAutoRestart = true,
+            blockAlertCenter = true
         )
         assertEquals(config, parseProtectionConfigJson(protectionConfigJson(config)))
     }
@@ -49,6 +50,7 @@ class ProtectionConfigJsonTest {
         assertEquals(false, parsed.blockSettingsPopups)
         assertEquals(false, parsed.blockTileEditing)
         assertEquals(false, parsed.blockAutoRestart)
+        assertEquals(false, parsed.blockAlertCenter)
     }
 
     @Test
@@ -57,6 +59,7 @@ class ProtectionConfigJsonTest {
         assertTrue(json.contains("blockSettingsPopups"))
         assertTrue(json.contains("blockTileEditing"))
         assertTrue(json.contains("blockAutoRestart"))
+        assertTrue(json.contains("blockAlertCenter"))
         assertTrue(json.contains("blockAccessibilitySettings"))
     }
 }

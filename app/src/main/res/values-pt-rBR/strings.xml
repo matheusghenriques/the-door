@@ -175,6 +175,8 @@
     <string name="protection_item_auto_blocker_desc">Impede a desativação do Bloqueador automático, mantendo ativas as proteções contra ameaças e atividades suspeitas.</string>
     <string name="protection_item_auto_restart">Reinício automático</string>
     <string name="protection_item_auto_restart_desc">Bloqueia a tela de reinício automático da Manutenção do aparelho Samsung, impedindo que um reinício programado interrompa os bloqueios.</string>
+    <string name="protection_item_alert_center">Central de alertas</string>
+    <string name="protection_item_alert_center_desc">Bloqueia a Central de alertas, onde é possível desligar o serviço de Acessibilidade.</string>
     <string name="protection_item_power_menu">Modo de segurança</string>
     <string name="protection_item_power_menu_desc">Desativa o reinício em modo de segurança, que permite a desinstalação do The Door. O modo de segurança é uma funcionalidade do Android que pode ser útil em casos específicos. Também bloqueia a tela ao abrir o diálogo de configurações do botão lateral.</string>
     <string name="protection_item_vpn">Configurações de VPN</string>

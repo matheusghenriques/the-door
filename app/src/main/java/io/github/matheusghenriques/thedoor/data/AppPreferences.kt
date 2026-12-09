@@ -187,6 +187,7 @@ internal fun protectionConfigJson(config: ProtectionConfig): String {
         put("blockTileEditing", config.blockTileEditing)
         put("blockAutoBlocker", config.blockAutoBlocker)
         put("blockAutoRestart", config.blockAutoRestart)
+        put("blockAlertCenter", config.blockAlertCenter)
     }
     return obj.toString()
 }
@@ -214,5 +215,6 @@ internal fun parseProtectionConfigJson(json: String): ProtectionConfig {
         blockTileEditing = obj.optBoolean("blockTileEditing", false),
         blockAutoBlocker = obj.optBoolean("blockAutoBlocker", false),
         blockAutoRestart = obj.optBoolean("blockAutoRestart", false),
+        blockAlertCenter = obj.optBoolean("blockAlertCenter", false),
     )
 }

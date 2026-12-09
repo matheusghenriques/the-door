@@ -82,6 +82,14 @@ class TheDoorAccessibilityService : AccessibilityService() {
             listOf("install unknown apps", "instalar apps desconhecidos")
         private val BLOCKED_AUTO_BLOCKER =
             listOf("turn off auto blocker", "desativar o bloqueador automático")
+        // One UI "Alert center" — reached through the generic SubSettings host,
+        // so the window TITLE is the only discriminator. The EN string was
+        // captured on-device (One UI 8 / Android 16); the pt-BR one is unverified
+        // — a wrong translation means silent no-op on pt-BR devices (the known
+        // keyword-matching gotcha), never a false block. Event-only on purpose:
+        // "alert center" also appears as a menu item on the Settings home screen
+        // in some languages, and a content scan would lock the whole Settings app.
+        private val BLOCKED_ALERT_CENTER = listOf("alert center", "central de alertas")
         // One UI QS tile-edit drawer handle ("Available controls handle, Double tap
         // to close"). The EN string was verified on One UI 8 / Android 16; the pt-BR
         // one is unverified — a wrong translation here means silent no-op on pt-BR
@@ -858,9 +866,11 @@ class TheDoorAccessibilityService : AccessibilityService() {
                 ) || eventText.contains("app info") || eventText.contains("informações do aplicativo") || eventText.contains(
                     "info do app"
                 ))
+            val isAlertCenter = cfg.blockAlertCenter && className.contains("SubSettings") &&
+                BLOCKED_ALERT_CENTER.any { eventText.contains(it) }
             if (blockedKeywords.any { eventText.contains(it) } || (cfg.blockAppInfo && className.contains(
                     "DeviceAdminSettingsActivity"
-                )) || isAppInfoScreen) {
+                )) || isAppInfoScreen || isAlertCenter) {
                 triggerProtectionBlock(PackageConstants.SETTINGS)
                 return
             }

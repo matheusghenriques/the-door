@@ -20,4 +20,5 @@ data class ProtectionConfig(
     val blockTileEditing: Boolean = false,
     val blockAutoBlocker: Boolean = false,
     val blockAutoRestart: Boolean = false,
+    val blockAlertCenter: Boolean = false,
 )
