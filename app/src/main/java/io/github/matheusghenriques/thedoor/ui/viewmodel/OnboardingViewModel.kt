@@ -18,6 +18,13 @@ class OnboardingViewModel(private val prefs: AppPreferences) : ViewModel() {
     init {
         viewModelScope.launch {
             currentPage = prefs.onboardingPage.first()
+            // Categories are persisted on every toggle (see below); restoring
+            // them here means an activity recreation — or the OS killing the
+            // process while the user is in system settings mid-onboarding —
+            // never silently drops the user's choices.
+            blockAdultContent = prefs.blockAdultContent.first()
+            blockSocial = prefs.blockSocial.first()
+            blockGambling = prefs.blockGambling.first()
         }
     }
 
@@ -34,14 +41,17 @@ class OnboardingViewModel(private val prefs: AppPreferences) : ViewModel() {
 
     fun toggleAdultContent() {
         blockAdultContent = !blockAdultContent
+        viewModelScope.launch { prefs.setBlockAdultContent(blockAdultContent) }
     }
 
     fun toggleSocial() {
         blockSocial = !blockSocial
+        viewModelScope.launch { prefs.setBlockSocial(blockSocial) }
     }
 
     fun toggleGambling() {
         blockGambling = !blockGambling
+        viewModelScope.launch { prefs.setBlockGambling(blockGambling) }
     }
 
     fun nextPage() {

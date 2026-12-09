@@ -67,6 +67,31 @@ class AppPreferences(private val context: Context) {
         if (e is CorruptionException || e is IOException) emit(emptyPreferences()) else throw e
     }.map { prefs -> prefs[booleanPreferencesKey("block_adult")] ?: false }
 
+    val blockSocial: Flow<Boolean> = context.dataStore.data.catch { e ->
+        if (e is CorruptionException || e is IOException) emit(emptyPreferences()) else throw e
+    }.map { prefs -> prefs[booleanPreferencesKey("block_social")] ?: false }
+
+    val blockGambling: Flow<Boolean> = context.dataStore.data.catch { e ->
+        if (e is CorruptionException || e is IOException) emit(emptyPreferences()) else throw e
+    }.map { prefs -> prefs[booleanPreferencesKey("block_gambling")] ?: false }
+
+    /**
+     * Persists a category selection the moment it is toggled: onboarding memory
+     * alone loses the choices whenever the activity is recreated (the user is
+     * sent to system settings mid-flow, and the OS kills the process).
+     */
+    suspend fun setBlockAdultContent(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[booleanPreferencesKey("block_adult")] = enabled }
+    }
+
+    suspend fun setBlockSocial(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[booleanPreferencesKey("block_social")] = enabled }
+    }
+
+    suspend fun setBlockGambling(enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[booleanPreferencesKey("block_gambling")] = enabled }
+    }
+
     suspend fun setLanguageCode(code: String) {
         context.dataStore.edit { prefs ->
             prefs[LANGUAGE_CODE] = code

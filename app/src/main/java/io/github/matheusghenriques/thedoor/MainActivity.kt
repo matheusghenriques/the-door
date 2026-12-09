@@ -144,6 +144,11 @@ class MainActivity : ComponentActivity() {
             val onboardingComplete by prefs.onboardingComplete.collectAsState(initial = false)
             val pinSetupComplete by prefs.pinSetupComplete.collectAsState(initial = false)
             val zeroTrustEnabled by prefs.zeroTrustEnabled.collectAsState(initial = false)
+            // The checklist's category sections follow the PERSISTED selections:
+            // in onboarding they equal the in-memory flags (persisted on every
+            // toggle), and in settings mode they are the only truth available.
+            val blockAdultContent by prefs.blockAdultContent.collectAsState(initial = false)
+            val blockSocial by prefs.blockSocial.collectAsState(initial = false)
 
             val protectionConfigDone = rememberSaveable { mutableStateOf(false) }
             val savedProtectionConfig =
@@ -409,8 +414,8 @@ class MainActivity : ComponentActivity() {
 
                                 ConfigStep.Checklist -> {
                                     ConfigChecklistScreen(
-                                        blockAdultContent = viewModel.blockAdultContent,
-                                        blockSocial = viewModel.blockSocial,
+                                        blockAdultContent = blockAdultContent,
+                                        blockSocial = blockSocial,
                                         onBack = {
                                             animDirection.value = false; configStep.value =
                                             ConfigStep.ProtectionConfig
@@ -582,8 +587,8 @@ class MainActivity : ComponentActivity() {
                                 ConfigStep.Checklist -> {
                                     if (protectionConfigDone.value) {
                                         ConfigChecklistScreen(
-                                            blockAdultContent = viewModel.blockAdultContent,
-                                            blockSocial = viewModel.blockSocial,
+                                            blockAdultContent = blockAdultContent,
+                                            blockSocial = blockSocial,
                                             onBack = {
                                                 animDirection.value = false; configStep.value =
                                                 ConfigStep.ProtectionConfig
