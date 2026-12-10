@@ -8,7 +8,7 @@ package io.github.matheusghenriques.thedoor.recovery
  * blocks an app: at worst the protocol simply does not auto-start and the
  * ordinary flow (redirect/home) is preserved.
  *
- * Three independent, per-target windows:
+ * Four independent, per-target windows:
  * - **Cooldown**: started ONLY when a launch was actually seen by the user
  *   ([onLaunchAcknowledged]), for the length the caller passes (the service
  *   passes the session length the user configured, so a designated app stays
@@ -19,6 +19,12 @@ package io.github.matheusghenriques.thedoor.recovery
  * - **Failure backoff** ([FAILURE_BACKOFF_MS]): started by [onLaunchFailed]
  *   (startActivity threw or the acknowledgement timed out), so a broken launch
  *   is retried at most once per minute instead of spinning.
+ * - **Grace** ([GRACE_MS]): armed ONLY when a session ends with the user having
+ *   continued into the app. It is the tolerance for "I already sat through the
+ *   pause and I am inside the app": stepping out and back (notifications,
+ *   another app for a moment) must not start a new session immediately. The
+ *   in-app re-pause honours it too — a re-pause that becomes due inside the
+ *   grace waits for the grace to expire instead of firing.
  *
  * All state is in-memory and per-process: a service restart clears every window,
  * which only ever means "the protocol may start again" — never a bypass of it.
@@ -37,6 +43,9 @@ class UrgeLaunchPolicy(private val now: () -> Long) {
 
     /** target -> failure-backoff deadline (last failed launch + [FAILURE_BACKOFF_MS]). */
     private val failedUntil = HashMap<String, Long>()
+
+    /** target -> grace deadline (session continued into the app + [GRACE_MS]). */
+    private val graceUntil = HashMap<String, Long>()
 
     /**
      * Whether the protocol may auto-launch for [target] right now, given the
@@ -75,23 +84,45 @@ class UrgeLaunchPolicy(private val now: () -> Long) {
         failedUntil[target] = now() + FAILURE_BACKOFF_MS
     }
 
+    /**
+     * Arms the post-session grace for [target] (the user continued into the
+     * app). [graceMs] defaults to [GRACE_MS] and is a parameter only so the
+     * minimum tolerance can be tuned without touching the constant.
+     */
+    fun armGrace(target: String, graceMs: Long = GRACE_MS) = synchronized(lock) {
+        graceUntil[target] = now() + graceMs
+    }
+
+    /**
+     * True while [target] is inside its post-session grace. Checked by the
+     * in-app re-pause path, which deliberately does not consult the cooldown
+     * (its own minimum window would otherwise collide with it) — the grace is
+     * what keeps it from firing right after the user just sat through a pause.
+     */
+    fun isGraceOpen(target: String): Boolean = synchronized(lock) {
+        isOpen(graceUntil[target], now())
+    }
+
     /** Clears every window for every target (service/config restart). */
     fun reset() = synchronized(lock) {
         requestedUntil.clear()
         acknowledgedUntil.clear()
         failedUntil.clear()
+        graceUntil.clear()
     }
 
     /**
      * Clears every window for ONE target: the session ended without the user
      * continuing into the app, so the app is not "on cooldown" — the very next
      * open must be able to start a new session. Dedup is cleared too, or a
-     * fresh open right after would silently slip through.
+     * fresh open right after would silently slip through. Only a completed
+     * session earns a grace, so it is cleared here as well.
      */
     fun resetTarget(target: String) = synchronized(lock) {
         requestedUntil.remove(target)
         acknowledgedUntil.remove(target)
         failedUntil.remove(target)
+        graceUntil.remove(target)
     }
 
     private fun isOpen(deadline: Long?, t: Long): Boolean = deadline != null && t < deadline
@@ -102,5 +133,12 @@ class UrgeLaunchPolicy(private val now: () -> Long) {
 
         /** How long to wait before retrying a launch that failed to appear. */
         const val FAILURE_BACKOFF_MS = 60_000L
+
+        /**
+         * Tolerance after a COMPLETED session: stepping out and back into the
+         * app (notifications, a moment elsewhere) must not start a new session
+         * right away, whatever the configured pause length is.
+         */
+        const val GRACE_MS = 30_000L
     }
 }

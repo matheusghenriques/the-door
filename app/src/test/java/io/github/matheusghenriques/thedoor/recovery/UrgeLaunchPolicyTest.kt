@@ -155,6 +155,63 @@ class UrgeLaunchPolicyTest {
     fun `window constants match the spec`() {
         assertEquals(30_000L, UrgeLaunchPolicy.EPISODE_DEDUP_MS)
         assertEquals(60_000L, UrgeLaunchPolicy.FAILURE_BACKOFF_MS)
+        assertEquals(30_000L, UrgeLaunchPolicy.GRACE_MS)
+    }
+
+    // ------------------------------------------------------- post-session grace
+
+    @Test
+    fun `armed grace is open until it expires`() {
+        t = 0
+        policy.armGrace(target)
+        assertTrue(policy.isGraceOpen(target))
+        t = UrgeLaunchPolicy.GRACE_MS - 1
+        assertTrue(policy.isGraceOpen(target))
+        t = UrgeLaunchPolicy.GRACE_MS
+        assertFalse(policy.isGraceOpen(target))
+    }
+
+    @Test
+    fun `grace is per target`() {
+        t = 0
+        policy.armGrace(target)
+        assertTrue(policy.isGraceOpen(target))
+        assertFalse(policy.isGraceOpen(other))
+    }
+
+    @Test
+    fun `grace is independent of cooldown and dedup`() {
+        t = 0
+        // A launch that was acknowledged with a long cooldown still reports its
+        // grace separately: the re-pause path reads the grace, the entry path
+        // the cooldown, and neither hides the other.
+        policy.onLaunchAcknowledged(target, 5 * oneMinute)
+        assertFalse(policy.isGraceOpen(target))
+
+        policy.armGrace(target, 10_000L)
+        assertTrue(policy.isGraceOpen(target))
+        t = 10_000L
+        // Grace expired while the cooldown is still open: both windows coexist.
+        assertFalse(policy.isGraceOpen(target))
+        assertFalse(policy.canAutoLaunch(target, 5 * oneMinute))
+    }
+
+    @Test
+    fun `resetTarget clears the grace`() {
+        t = 0
+        policy.armGrace(target)
+        policy.resetTarget(target)
+        assertFalse(policy.isGraceOpen(target))
+    }
+
+    @Test
+    fun `reset clears every grace`() {
+        t = 0
+        policy.armGrace(target)
+        policy.armGrace(other)
+        policy.reset()
+        assertFalse(policy.isGraceOpen(target))
+        assertFalse(policy.isGraceOpen(other))
     }
 
     // ------------------------------------------------------- re-arming (no bypass)

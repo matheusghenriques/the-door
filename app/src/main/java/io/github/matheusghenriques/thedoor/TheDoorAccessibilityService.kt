@@ -219,9 +219,16 @@ class TheDoorAccessibilityService : AccessibilityService() {
             UrgeSessionCoordinator.sessionEnded.collect { end ->
                 val pause = cachedRecoverySettings.pauseApps[end.targetPackage]
                 if (end.outcome == UrgeOutcome.Continue) {
-                    val cooldownMs = (pause?.entrySeconds ?: 60).toLong() * 1_000L
+                    // Cooldown never shorter than the grace: the configured
+                    // duration can be as low as 30 s, and stepping out and back
+                    // into the app right after must not start a new session.
+                    val entrySeconds = (pause?.entrySeconds ?: 60).toLong()
+                    val cooldownMs = maxOf(entrySeconds, UrgeLaunchPolicy.GRACE_MS / 1_000L) * 1_000L
                     Log.d("DoorBug", "Pause&Choose continued pkg=${end.targetPackage}: cooldown ${cooldownMs}ms")
                     launchPolicy.onLaunchAcknowledged(end.targetPackage, cooldownMs)
+                    // Tolerance for "I am inside the app already": honoured by
+                    // the in-app re-pause path, which bypasses the cooldown.
+                    launchPolicy.armGrace(end.targetPackage)
                     // The user is inside the app now: an opt-in re-pause may
                     // become due after the configured continuous-use window.
                     if (pause != null && pause.reAskEnabled) {
@@ -1071,6 +1078,14 @@ class TheDoorAccessibilityService : AccessibilityService() {
             if (UrgeSessionCoordinator.isSessionActive ||
                 UrgeSessionCoordinator.pendingLaunch.value != null
             ) {
+                continue
+            }
+            if (launchPolicy.isGraceOpen(pkg)) {
+                // The user just sat through a pause and continued into the app:
+                // the re-pause waits for the grace to expire instead of firing
+                // right away. The entry stays, so it still fires if the app is
+                // in use once the grace ends.
+                Log.d("DoorBug", "Pause&Choose re-ask deferred pkg=$pkg (grace open)")
                 continue
             }
             val pause = cachedRecoverySettings.pauseApps[pkg]
