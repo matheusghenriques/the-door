@@ -103,6 +103,17 @@ class UrgeLaunchPolicy(private val now: () -> Long) {
         isOpen(graceUntil[target], now())
     }
 
+    /**
+     * True while [target] is quiet because of a COMPLETED session (cooldown or
+     * grace), as opposed to a failure backoff. The service uses it to tell "the
+     * user is back inside the app during the tolerance window — refresh it" from
+     * "a launch just failed — leave it alone".
+     */
+    fun isQuietAfterSession(target: String): Boolean = synchronized(lock) {
+        val t = now()
+        isOpen(acknowledgedUntil[target], t) || isOpen(graceUntil[target], t)
+    }
+
     /** Clears every window for every target (service/config restart). */
     fun reset() = synchronized(lock) {
         requestedUntil.clear()

@@ -214,6 +214,33 @@ class UrgeLaunchPolicyTest {
         assertFalse(policy.isGraceOpen(other))
     }
 
+    // ------------------------------------------------- window refresh on return
+
+    @Test
+    fun `isQuietAfterSession is true inside the cooldown or grace`() {
+        t = 0
+        policy.onLaunchAcknowledged(target, 5 * oneMinute)
+        assertTrue(policy.isQuietAfterSession(target))
+        t = 5 * oneMinute
+        assertFalse(policy.isQuietAfterSession(target))
+        // A grace alone (no cooldown) also counts as "quiet after a session".
+        policy.resetTarget(target)
+        policy.armGrace(target)
+        assertTrue(policy.isQuietAfterSession(target))
+    }
+
+    @Test
+    fun `isQuietAfterSession is false during a failure backoff`() {
+        t = 0
+        policy.onLaunchFailed(target)
+        assertFalse(policy.isQuietAfterSession(target))
+    }
+
+    @Test
+    fun `isQuietAfterSession is false on a clean target`() {
+        assertFalse(policy.isQuietAfterSession(target))
+    }
+
     // ------------------------------------------------------- re-arming (no bypass)
 
     @Test

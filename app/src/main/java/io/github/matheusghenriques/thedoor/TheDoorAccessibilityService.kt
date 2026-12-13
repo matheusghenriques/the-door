@@ -116,6 +116,12 @@ class TheDoorAccessibilityService : AccessibilityService() {
         // never inside the target app.
         private const val URGE_ACK_TIMEOUT_MS = 5_000L
 
+        // Landing verification for app blocks: how long to wait after the
+        // redirect before checking the user really left, and how many retries
+        // are allowed (bounded, so it can never loop).
+        private const val REDIRECT_VERIFY_DELAY_MS = 1_000L
+        private const val REDIRECT_VERIFY_MAX_ATTEMPTS = 2
+
     }
 
     private val userBlockedApps = ConcurrentHashMap<String, Boolean>()
@@ -166,6 +172,12 @@ class TheDoorAccessibilityService : AccessibilityService() {
     private var lastTimeChangeCheck: Long = 0L
     private var lastWindowScanAt: Long = 0L
     private var redirectPending = false
+
+    /** Package whose block is waiting for its landing verification, if any. */
+    private var redirectVerifyPackage: String? = null
+
+    /** Remaining verification retries for the pending landing check. */
+    private var redirectVerifyAttemptsLeft = 0
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -349,6 +361,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
         super.onDestroy()
         handler.removeCallbacks(gradualReductionCheck)
         handler.removeCallbacks(limitCheckRunnable)
+        handler.removeCallbacks(redirectVerifyRunnable)
         stopOverlayPoll()
         overlayManager.hide()
         try {
@@ -393,7 +406,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
                     val usage = tracker.getCurrentUsage(app)
                     val remaining = limitMs - usage
                     if (remaining <= 0) {
-                        triggerBlock()
+                        triggerBlock(blockedPackage = packageName)
                     } else {
                         val thresholds = listOf(900_000, 300_000, 60_000)
                         for (threshold in thresholds) {
@@ -430,7 +443,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
     private var rapidBlockCount = 0
     private var lastBlockAt = 0L
 
-    private fun triggerBlock(recordRapidBlock: Boolean = true) {
+    private fun triggerBlock(recordRapidBlock: Boolean = true, blockedPackage: String? = null) {
         if (recordRapidBlock) {
             val blockNow = SystemClock.uptimeMillis()
             val gap = blockNow - lastBlockAt
@@ -454,9 +467,13 @@ class TheDoorAccessibilityService : AccessibilityService() {
         if (redirectPending) return
         redirectPending = true
 
+        // Snapshot the redirect config NOW: the delayed runnable below must act
+        // on the decision that was actually taken, not on whatever the user
+        // changed in the meantime.
+        val config = cachedRedirectConfig
+
         handler.postDelayed({
             redirectPending = false
-            val config = cachedRedirectConfig
             var navigated = false
 
             if (config.type != RedirectType.NONE) {
@@ -479,7 +496,17 @@ class TheDoorAccessibilityService : AccessibilityService() {
                         if (config.type == RedirectType.THE_DOOR && config.theDoorPhrase.isNotBlank()) {
                             intent.putExtra(EXTRA_REDIRECT_PHRASE, config.theDoorPhrase)
                         }
-                        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                        // Resume, never relaunch: the destination keeps its own
+                        // task and state (The Door shows the phrase on the
+                        // existing instance via onNewIntent; a redirect target
+                        // keeps its tabs/position). CLEAR_TASK would wipe both.
+                        intent.addFlags(
+                            if (config.type == RedirectType.THE_DOOR) {
+                                Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+                            } else {
+                                Intent.FLAG_ACTIVITY_NEW_TASK
+                            }
+                        )
                         startActivity(intent)
                         navigated = true
                     }
@@ -495,7 +522,40 @@ class TheDoorAccessibilityService : AccessibilityService() {
             if (config.toastEnabled && config.toastMessage.isNotBlank()) {
                 Toast.makeText(applicationContext, config.toastMessage, Toast.LENGTH_SHORT).show()
             }
+
+            // Verify the landing instead of trusting it: if the user is still in
+            // the blocked app (tapped back inside the 30 ms window, or the
+            // redirect lost the race), block once more — bounded, so it can
+            // never loop, and never advancing the rapid-block counter.
+            if (blockedPackage != null) {
+                redirectVerifyPackage = blockedPackage
+                redirectVerifyAttemptsLeft = REDIRECT_VERIFY_MAX_ATTEMPTS
+                handler.postDelayed(redirectVerifyRunnable, REDIRECT_VERIFY_DELAY_MS)
+            }
         }, 30L)
+    }
+
+    /**
+     * Checks, once per scheduled verification, that the user actually LEFT the
+     * blocked app. `lastActiveApp` is the service's own foreground tracking: a
+     * working redirect moves it to the launcher, The Door or the redirect
+     * target, and a failed one leaves it on the blocked package.
+     */
+    private val redirectVerifyRunnable: Runnable = object : Runnable {
+        override fun run() {
+            val pkg = redirectVerifyPackage ?: return
+            if (lastActiveApp != pkg) return
+            if (redirectVerifyAttemptsLeft <= 0) {
+                Log.w("DoorBug", "redirect verify exhausted pkg=$pkg: user still inside")
+                redirectVerifyPackage = null
+                return
+            }
+            redirectVerifyAttemptsLeft--
+            Log.w("DoorBug", "redirect verify: still inside pkg=$pkg, blocking again")
+            redirectVerifyPackage = null
+            handler.removeCallbacks(redirectVerifyRunnable)
+            triggerBlock(recordRapidBlock = false, blockedPackage = pkg)
+        }
     }
 
     /**
@@ -522,7 +582,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
             resolveOverlayPhrase(cachedRedirectConfig.theDoorPhrase, cachedRecoverySettings)
         )
         startOverlayPoll()
-        triggerBlock()
+        triggerBlock(blockedPackage = triggerPackage)
     }
 
     /**
@@ -591,7 +651,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
                         )
                     )
                     startOverlayPoll()
-                    triggerBlock()
+                    triggerBlock(blockedPackage = packageName)
                 }
             }
             return
@@ -600,7 +660,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
         // QS tile-edit drawer open (blockVpn): BACK exits edit mode, closing the
         // only path for adding a VPN on/off tile to the quick settings bar.
         if (scanWindowsForQsEdit(windowList)) {
-            triggerBlock()
+            triggerBlock(blockedPackage = packageName)
             return
         }
 
@@ -636,7 +696,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
                 startOverlayPoll()
                 // Navigate away (redirect/HOME): steals the foreground from the
                 // protected window and gives the user a sane landing screen.
-                triggerBlock()
+                triggerBlock(blockedPackage = packageName)
             }
         } else {
             overlayManager.hide()
@@ -847,7 +907,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
                     "power off,", "desligar,"
                 )
             ) {
-                triggerBlock()
+                triggerBlock(blockedPackage = packageName)
                 return
             }
         }
@@ -917,12 +977,12 @@ class TheDoorAccessibilityService : AccessibilityService() {
         }
 
         if (userBlockedApps.containsKey(packageName)) {
-            triggerBlock()
+            triggerBlock(blockedPackage = packageName)
             return
         }
 
         if (isScheduleActive(packageName)) {
-            triggerBlock()
+            triggerBlock(blockedPackage = packageName)
             return
         }
 
@@ -932,7 +992,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
                 openCounts[packageName] = count
                 OpenCountProvider.openCounts.value = openCounts.toMap()
                 if (count > maxOpens) {
-                    triggerBlock()
+                    triggerBlock(blockedPackage = packageName)
                     return
                 }
             }
@@ -940,7 +1000,7 @@ class TheDoorAccessibilityService : AccessibilityService() {
 
         appLimitsMs[packageName]?.let { limitMs ->
             if (isNewApp && tracker.getCurrentUsage(packageName) >= limitMs) {
-                triggerBlock()
+                triggerBlock(blockedPackage = packageName)
                 return
             }
         }
