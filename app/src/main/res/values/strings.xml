@@ -413,10 +413,10 @@
     <string name="urge_phase_reflect">Reflect</string>
     <string name="urge_phase_choice">Choose</string>
 
-    <string name="pause_choose_pause_prompt">Take a breath. Give yourself a moment before deciding what to do next.</string>
-    <string name="pause_choose_notice_prompt">What brought you to this app? Notice what you\'re feeling and what you\'re looking for.</string>
+    <string name="pause_choose_pause_prompt">Take a breath.</string>
+    <string name="pause_choose_notice_prompt">What brought you to this app?</string>
     <string name="pause_choose_reflect_prompt">Does opening this app now fit your goals?</string>
-    <string name="pause_choose_choice_prompt">The decision is yours, you can open the app or return home.</string>
+    <string name="pause_choose_choice_prompt">The decision is yours.</string>
 
     <string name="urge_btn_next">Continue</string>
     <string name="urge_btn_continue">Open app</string>

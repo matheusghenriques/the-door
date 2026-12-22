@@ -325,10 +325,10 @@
     <string name="urge_phase_notice">Observar</string>
     <string name="urge_phase_reflect">Refletir</string>
     <string name="urge_phase_choice">Escolher</string>
-    <string name="pause_choose_pause_prompt">Respire. Dê a si mesmo um momento antes de decidir o que fazer em seguida.</string>
-    <string name="pause_choose_notice_prompt">O que te trouxe até este app? Observe o que você está sentindo e o que procura.</string>
+    <string name="pause_choose_pause_prompt">Respire.</string>
+    <string name="pause_choose_notice_prompt">O que te trouxe até este app?</string>
     <string name="pause_choose_reflect_prompt">Abrir este app agora combina com seus objetivos?</string>
-    <string name="pause_choose_choice_prompt">A decisão é sua, você pode abrir o app ou voltar para a tela inicial.</string>
+    <string name="pause_choose_choice_prompt">A decisão é sua.</string>
     <string name="urge_btn_next">Avançar</string>
     <string name="urge_btn_continue">Abrir o app</string>
     <string name="urge_btn_home">Voltar para a tela inicial</string>
